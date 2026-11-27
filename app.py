@@ -7,29 +7,36 @@ from streamlit_folium import st_folium
 
 st.set_page_config(page_title="Lagos AI Mobility Command", layout="wide")
 st.title("🚦 Lagos AI Mobility Engine: Ikeja Underbridge → Maryland")
+st.caption(
+    "Unified AI integrating Traffic Control (#1), Danfo Transit (#2), and Last-Mile Dispatch (#3)"
+)
 
-# Initialize simulation step in session state
 if "step" not in st.session_state:
     st.session_state.step = 0
 
 # Sidebar Controls
-st.sidebar.header("Live Simulation Controls")
+st.sidebar.header("Live Demo Controls")
 incident_active = st.sidebar.toggle(
     "🚨 Simulate Gridlock at Maryland Underpass", value=False
 )
 
 col_btn1, col_btn2 = st.sidebar.columns(2)
-if col_btn1.button("▶️ Advance +2 Mins"):
+if col_btn1.button("▶️ Move Vehicles (+2m)"):
     st.session_state.step = (st.session_state.step + 1) % 6
 if col_btn2.button("🔄 Reset"):
     st.session_state.step = 0
 
-st.sidebar.caption(
-    f"Simulation Clock: **+{st.session_state.step * 2} mins** elapsed"
-)
+st.sidebar.markdown("---")
+st.sidebar.markdown("""
+### 🗺️ How to Read This Map
+* **🔵 Blue Line:** Normal traffic flow on Mobolaji Bank Anthony Way.
+* **🔴 Red Slow Line:** Heavy gridlock triggered by an incident.
+* **🟢 Green Fast Line:** AI-calculated inner-street detour through Ikeja GRA.
+* **🚌 Orange Icons:** Danfo buses (feed live speed data & update commuter ETAs).
+* **🏍️ Green/Blue Icons:** Dispatch riders automatically rerouted away from gridlock.
+""")
 
 
-# Cache road network
 @st.cache_resource
 def load_lagos_network():
     center = (6.5850, 3.3560)
@@ -66,42 +73,51 @@ ai_coords = route_coords(ai_route)
 col1, col2, col3, col4 = st.columns(4)
 if incident_active:
     col1.metric(
-        "Main Road Traffic", "Gridlocked", "+23 mins delay", delta_color="inverse"
+        "1. Main Highway Status",
+        "GRIDLOCKED",
+        "+23 mins delay",
+        delta_color="inverse",
     )
-    col2.metric("AI Dispatch Bikes", "Rerouted (GRA)", "19 mins saved")
-    col3.metric("Onigbongbo Danfo ETA", "14 mins", "Surge Fare: ₦700")
-    col4.metric("LASUTH Smart Signal", "75s Green", "AI Extended (+45s)")
+    col2.metric(
+        "2. Smart Signal (LASUTH)", "75s Green", "AI Extended (+45s)"
+    )
+    col3.metric(
+        "3. Onigbongbo Danfo ETA", "14 mins", "Dynamic Fare: ₦700"
+    )
+    col4.metric(
+        "4. AI Dispatch Riders", "Rerouted (GRA)", "19 mins saved"
+    )
 else:
-    col1.metric("Main Road Traffic", "Smooth Flow", "15 mins avg")
-    col2.metric("AI Dispatch Bikes", "On Main Corridor", "12 mins avg")
-    col3.metric("Onigbongbo Danfo ETA", "4 mins", "Standard: ₦400")
-    col4.metric("LASUTH Smart Signal", "30s Green", "Balanced")
+    col1.metric("1. Main Highway Status", "SMOOTH FLOW", "15 mins avg")
+    col2.metric("2. Smart Signal (LASUTH)", "30s Green", "Normal Cycle")
+    col3.metric("3. Onigbongbo Danfo ETA", "4 mins", "Standard Fare: ₦400")
+    col4.metric("4. AI Dispatch Riders", "On Main Road", "12 mins avg")
 
-# Build Map
+# Build Map with OpenStreetMap
 m = folium.Map(
     location=[6.5835, 3.3545], zoom_start=14, tiles="OpenStreetMap"
 )
 
-# 1. Animated Flow Lines (AntPath shows live movement direction & speed)
+# 1. Animated Moving Strips (AntPath)
 AntPath(
     std_coords,
     color="red" if incident_active else "blue",
-    weight=6,
-    delay=1800 if incident_active else 600,  # Slower animation when gridlocked!
-    tooltip="Main Corridor (Danfo/BRT + General Traffic)",
+    weight=7,
+    delay=1800 if incident_active else 600,
+    tooltip="Mobolaji Bank Anthony Way (Main Corridor)",
 ).add_to(m)
 
 if incident_active:
     AntPath(
         ai_coords,
         color="green",
-        weight=6,
-        delay=400,  # Fast flow on AI inner-street detour
-        tooltip="AI Detour Route (Active Dispatch Riders)",
+        weight=7,
+        delay=400,
+        tooltip="AI Detour via Ikeja GRA Inner Streets",
     ).add_to(m)
 
 
-# 2. Helper to place moving vehicles along a coordinate path based on step
+# 2. Moving Vehicles with Always-Visible Labels
 def get_vehicle_pos(coords, progress_ratio):
     idx = min(int(len(coords) * progress_ratio), len(coords) - 1)
     return coords[idx]
@@ -109,26 +125,29 @@ def get_vehicle_pos(coords, progress_ratio):
 
 step = st.session_state.step
 
-# Simulate 3 Danfo Buses stuck/moving on Main Road
-bus_offsets = [0.15, 0.45, 0.75]
-for i, offset in enumerate(bus_offsets):
-    # Buses move slowly if incident is active
+# Danfo Buses on Main Corridor
+for i, offset in enumerate([0.20, 0.55]):
     speed = 0.03 if incident_active else 0.08
-    pos = get_vehicle_pos(std_coords, (offset + step * speed) % 0.95)
+    pos = get_vehicle_pos(std_coords, (offset + step * speed) % 0.90)
     folium.Marker(
         pos,
-        popup=f"🚌 Danfo #{i+1} | {'Delayed in Gridlock' if incident_active else 'On Schedule'}",
+        tooltip=folium.Tooltip(
+            f"🚌 Danfo #{i+1} ({'Stuck' if incident_active else 'Moving'})",
+            permanent=True,
+        ),
         icon=folium.Icon(color="orange", icon="bus", prefix="fa"),
     ).add_to(m)
 
-# Simulate 4 Dispatch Bikes (automatically switch to AI green route when incident is active!)
+# Dispatch Riders (Switch to Green AI Detour during Gridlock)
 active_bike_path = ai_coords if incident_active else std_coords
-bike_offsets = [0.10, 0.35, 0.60, 0.80]
-for i, offset in enumerate(bike_offsets):
-    pos = get_vehicle_pos(active_bike_path, (offset + step * 0.12) % 0.95)
+for i, offset in enumerate([0.15, 0.50, 0.80]):
+    pos = get_vehicle_pos(active_bike_path, (offset + step * 0.12) % 0.90)
     folium.Marker(
         pos,
-        popup=f"🏍️ Dispatch Rider #{i+1} | {'AI Rerouted via GRA' if incident_active else 'Standard Route'}",
+        tooltip=folium.Tooltip(
+            f"🏍️ Rider #{i+1} ({'AI Detour' if incident_active else 'Main Rd'})",
+            permanent=True,
+        ),
         icon=folium.Icon(
             color="green" if incident_active else "cadetblue",
             icon="motorcycle",
@@ -136,23 +155,39 @@ for i, offset in enumerate(bike_offsets):
         ),
     ).add_to(m)
 
-# 3. Fixed Landmarks & Smart Junctions
-folium.Marker(
-    [6.5936, 3.3426],
-    popup="Ikeja Underbridge Hub",
-    icon=folium.Icon(color="black", icon="play"),
-).add_to(m)
-folium.Marker(
-    [6.5714, 3.3665],
-    popup="Maryland Underpass",
-    icon=folium.Icon(
-        color="red" if incident_active else "green", icon="flag"
+# 3. Permanent Landmark Labels (So the audience immediately knows where everything is)
+landmarks = [
+    (
+        [6.5936, 3.3426],
+        "📍 START: Ikeja Underbridge",
+        "black",
+        "play",
     ),
-).add_to(m)
-folium.Marker(
-    [6.5882, 3.3475],
-    popup="🚦 LASUTH/GRA Smart Signal (AI Controlled)",
-    icon=folium.Icon(color="purple", icon="info-sign"),
-).add_to(m)
+    (
+        [6.5882, 3.3475],
+        f"🚦 LASUTH Smart Light ({'75s' if incident_active else '30s'})",
+        "purple",
+        "info-sign",
+    ),
+    (
+        [6.5795, 3.3578],
+        f"🚏 Onigbongbo Stop (Danfo: {'14m' if incident_active else '4m'})",
+        "orange",
+        "bus",
+    ),
+    (
+        [6.5714, 3.3665],
+        f"🏁 END: Maryland ({'🚨 INCIDENT' if incident_active else 'Clear'})",
+        "red" if incident_active else "green",
+        "flag",
+    ),
+]
 
-st_folium(m, width=1200, height=550)
+for coords, label, color, icon_name in landmarks:
+    folium.Marker(
+        coords,
+        tooltip=folium.Tooltip(label, permanent=True),
+        icon=folium.Icon(color=color, icon=icon_name, prefix="fa"),
+    ).add_to(m)
+
+st_folium(m, width=1200, height=580)

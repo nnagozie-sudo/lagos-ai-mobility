@@ -79,7 +79,7 @@ else:
 
 # Build Map
 m = folium.Map(
-    location=[6.5835, 3.3545], zoom_start=14, tiles="CartoDB positron"
+    location=[6.5835, 3.3545], zoom_start=14, tiles="OpenStreetMap"
 )
 
 # 1. Animated Flow Lines (AntPath shows live movement direction & speed)
